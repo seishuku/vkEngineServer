@@ -1,34 +1,22 @@
-#include <stdlib.h>
-#include <stdint.h>
 #include <stdbool.h>
+#include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
+#include "../camera/camera.h"
+// #include "../image/image.h"
+#include "../math/math.h"
+// #include "../pipelines/lighting.h"
 #include "../system/system.h"
 #include "../system/threads.h"
-#if 0
-#include "../vulkan/vulkan.h"
-#include "../image/image.h"
-#endif
-#include "../math/math.h"
 #include "../utils/list.h"
-#if 0
-#include "../utils/pipeline.h"
-#include "../camera/camera.h"
-#include "../perframe.h"
-#endif
+// #include "../utils/pipeline.h"
+// #include "../vulkan/vulkan.h"
+// #include "../engine.h"
+// #include "../perframe.h"
 #include "particle.h"
 
-#if 0
-// External data from engine.c
-extern VkuContext_t vkContext;
+// static Pipeline_t particlePipeline;
 
-extern VkRenderPass renderPass;
-extern VkuSwapchain_t swapchain;
-
-extern Camera_t camera;
-////////////////////////////
-
-static Pipeline_t particlePipeline;
-#endif
 //static VkuImage_t particleTexture;
 
 inline static void emitterDefaultInit(Particle_t *particle)
@@ -279,7 +267,6 @@ bool ParticleSystem_Init(ParticleSystem_t *system)
 		}
 	}
 
-#if 0
 	system->systemBuffer=(ParticleVertex_t *)Zone_Malloc(zone, sizeof(ParticleVertex_t)*system->maxParticles);
 
 	if(system->systemBuffer==NULL)
@@ -287,23 +274,20 @@ bool ParticleSystem_Init(ParticleSystem_t *system)
 		DBGPRINTF(DEBUG_ERROR, "ParticleSystem_Init: Unable to allocate memory for system array.\r\n");
 		return false;
 	}
-#endif
 
 	// Default generic gravity
 	system->gravity=Vec3(0.0f, -9.81f, 0.0f);
 
-#if 0
-	PipelineOverrideRasterizationSamples(config.MSAA);
+	// PipelineOverrideRasterizationSamples(config.MSAA);
 
-	if(!CreatePipeline(&vkContext, &particlePipeline, renderPass, "pipelines/particle.pipeline"))
-		return false;
+	// if(!CreatePipeline(&vkContext, &particlePipeline, renderPass, "assets/pipelines/particle.pipeline"))
+	// 	return false;
 
-	PipelineOverrideRasterizationSamples(VK_SAMPLE_COUNT_FLAG_BITS_MAX_ENUM);
+	// PipelineOverrideRasterizationSamples(VK_SAMPLE_COUNT_FLAG_BITS_MAX_ENUM);
 
 	// Pre-allocate minimal sized buffers
-	for(uint32_t i=0;i<FRAMES_IN_FLIGHT;i++)
-		vkuCreateHostBuffer(&vkContext, &system->particleBuffer[i], sizeof(ParticleVertex_t)*system->maxParticles, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
-#endif
+	// for(uint32_t i=0;i<FRAMES_IN_FLIGHT;i++)
+	// 	vkuCreateHostBuffer(&vkContext, &system->particleBuffer[i], sizeof(ParticleVertex_t)*system->maxParticles, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
 
 	return true;
 }
@@ -368,6 +352,7 @@ void ParticleSystem_Step(ParticleSystem_t *system, float dt)
 	mtx_unlock(&system->mutex);
 }
 
+/*
 static void RadixSortParticles(ParticleVertex_t *particles, uint32_t count, const vec3 cameraPos)
 {
 	if(count<=1)
@@ -445,7 +430,6 @@ static void RadixSortParticles(ParticleVertex_t *particles, uint32_t count, cons
 	Zone_Free(zone, tempBlock);
 }
 
-#if 0
 void ParticleSystem_Draw(ParticleSystem_t *system, VkCommandBuffer commandBuffer, uint32_t index, uint32_t eye)
 {
 	if(system==NULL)
@@ -476,11 +460,11 @@ void ParticleSystem_Draw(ParticleSystem_t *system, VkCommandBuffer commandBuffer
 
 	struct
 	{
-		matrix modelview;
+		matrix view;
 		matrix projection;
 	} particlePC;
 	
-	particlePC.modelview=MatrixMult(perFrame[index].mainUBO[eye]->modelView, perFrame[index].mainUBO[eye]->HMD);
+	particlePC.view=MatrixMult(perFrame[index].mainUBO[eye]->view, perFrame[index].mainUBO[eye]->HMD);
 	particlePC.projection=perFrame[index].mainUBO[eye]->projection;
 	
 	//vkuDescriptorSet_UpdateBindingImageInfo(&particleDescriptorSet, 0, &particleTexture);
@@ -494,23 +478,21 @@ void ParticleSystem_Draw(ParticleSystem_t *system, VkCommandBuffer commandBuffer
 	vkCmdBindVertexBuffers(commandBuffer, 0, 1, &system->particleBuffer[index].buffer, &(VkDeviceSize) { 0 });
 	vkCmdDraw(commandBuffer, system->numParticles, 1, 0, 0);
 }
-#endif
+*/
 
 void ParticleSystem_Destroy(ParticleSystem_t *system)
 {
 	if(system==NULL)
 		return;
 
-#if 0
-	DestroyPipeline(&vkContext, &particlePipeline);
+	// DestroyPipeline(&vkContext, &particlePipeline);
 
-	for(uint32_t i=0;i<FRAMES_IN_FLIGHT;i++)
-		vkuDestroyBuffer(&vkContext, &system->particleBuffer[i]);
+	// for(uint32_t i=0;i<FRAMES_IN_FLIGHT;i++)
+	// 	vkuDestroyBuffer(&vkContext, &system->particleBuffer[i]);
 
 	//vkuDestroyImageBuffer(&Context, &particleTexture);
 
 	Zone_Free(zone, system->systemBuffer);
-#endif
 	Zone_Free(zone, system->particles);
 
 	List_Destroy(&system->emitters);

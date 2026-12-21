@@ -7,9 +7,7 @@
 #include "../system/threads.h"
 #include "../utils/list.h"
 #include "../math/math.h"
-#if 0
-#include "../vulkan/vulkan.h"
-#endif
+// #include "../vulkan/vulkan.h"
 
 typedef struct Particle_s
 {
@@ -60,10 +58,8 @@ typedef struct ParticleSystem_s
 
 	mtx_t mutex;
 
-#if 0
-	VkuBuffer_t particleBuffer[VKU_MAX_FRAME_COUNT];
+	// VkuBuffer_t particleBuffer[VKU_MAX_FRAME_COUNT];
 	ParticleVertex_t *systemBuffer;
-#endif
 } ParticleSystem_t;
 
 uint32_t ParticleSystem_AddEmitter(ParticleSystem_t *system, vec3 position, vec3 velocity, vec3 startColor, vec3 endColor, float particleSize, uint32_t numParticles, ParticleEmitterType_e type, ParticleInitCallback initCallback);
@@ -77,9 +73,7 @@ bool ParticleSystem_SetGravityv(ParticleSystem_t *system, vec3 v);
 
 bool ParticleSystem_Init(ParticleSystem_t *system);
 void ParticleSystem_Step(ParticleSystem_t *system, float dt);
-#if 0
-void ParticleSystem_Draw(ParticleSystem_t *system, VkCommandBuffer commandBuffer, uint32_t index, uint32_t eye);
-#endif
+// void ParticleSystem_Draw(ParticleSystem_t *system, VkCommandBuffer commandBuffer, uint32_t index, uint32_t eye);
 void ParticleSystem_Destroy(ParticleSystem_t *system);
 
 #endif

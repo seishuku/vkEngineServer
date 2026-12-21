@@ -1,79 +1,17 @@
 {
     "version": 3,
-    "configurePresets": [
+    "configurePresets":
+    [
         {
-            "name": "x64-debug-cl",
-            "displayName": "Windows x64 Debug (cl)",
+            "name": "windows_x64_release",
+            "displayName": "Windows x64 Release",
             "architecture": {
                 "value": "x64",
                 "strategy": "external"
             },
             "generator": "Ninja",
             "binaryDir": "${sourceDir}/out/build/${presetName}",
-            "installDir": "${sourceDir}/out/install/${presetName}",
-            "cacheVariables": {
-                "CMAKE_C_COMPILER": "cl",
-                "CMAKE_CXX_COMPILER": "cl",
-                "CMAKE_BUILD_TYPE": "Debug"
-            },
-            "condition": {
-                "type": "equals",
-                "lhs": "${hostSystemName}",
-                "rhs": "Windows"
-            }
-        },
-        {
-            "name": "x64-release-cl",
-            "displayName": "Windows x64 Release (cl)",
-            "architecture": {
-                "value": "x64",
-                "strategy": "external"
-            },
-            "generator": "Ninja",
-            "binaryDir": "${sourceDir}/out/build/${presetName}",
-            "installDir": "${sourceDir}/out/install/${presetName}",
-            "cacheVariables": {
-                "CMAKE_C_COMPILER": "cl",
-                "CMAKE_CXX_COMPILER": "cl",
-                "CMAKE_BUILD_TYPE": "Release"
-            },
-            "condition": {
-                "type": "equals",
-                "lhs": "${hostSystemName}",
-                "rhs": "Windows"
-            }
-        },
-        {
-            "name": "x64-debug-clang",
-            "displayName": "Windows x64 Debug (clang)",
-            "architecture": {
-                "value": "x64",
-                "strategy": "external"
-            },
-            "generator": "Ninja",
-            "binaryDir": "${sourceDir}/out/build/${presetName}",
-            "installDir": "${sourceDir}/out/install/${presetName}",
-            "cacheVariables": {
-                "CMAKE_C_COMPILER": "clang-cl",
-                "CMAKE_CXX_COMPILER": "clang-cl",
-                "CMAKE_BUILD_TYPE": "Debug"
-            },
-            "condition": {
-                "type": "equals",
-                "lhs": "${hostSystemName}",
-                "rhs": "Windows"
-            }
-        },
-        {
-            "name": "x64-release-clang",
-            "displayName": "Windows x64 Release (clang)",
-            "architecture": {
-                "value": "x64",
-                "strategy": "external"
-            },
-            "generator": "Ninja",
-            "binaryDir": "${sourceDir}/out/build/${presetName}",
-            "installDir": "${sourceDir}/out/install/${presetName}",
+            "installDir": "${sourceDir}/${presetName}",
             "cacheVariables": {
                 "CMAKE_C_COMPILER": "clang-cl",
                 "CMAKE_CXX_COMPILER": "clang-cl",
@@ -86,13 +24,66 @@
             }
         },
         {
-            "name": "Linux x64 Debug (clang)",
-            "displayName": "Linux x64 Debug (clang)",
+            "name": "windows_x64_debug",
+            "displayName": "Windows x64 Debug",
+            "inherits": "windows_x64_release",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug"
+            },
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Windows"
+            }
+        },
+ 
+        {
+            "name": "windows_x64_release_cross",
+            "displayName": "Windows x64 Release (cross build)",
+            "architecture": {
+                "value": "x64",
+                "strategy": "external"
+            },
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/out/build/${presetName}",
+            "installDir": "${sourceDir}/${presetName}",
+            "toolchainFile": "cmake/windows-toolchain.cmake",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release"
+            }
+        },
+        {
+            "name": "windows_x64_debug_cross",
+            "displayName": "Windows x64 Debug (cross build)",
+            "inherits": "windows_x64_release_cross",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug"
+            }
+        },
+
+        {
+            "name": "linux_x64_release",
+            "displayName": "Linux x64 Release",
+            "generator": "Ninja",
             "binaryDir": "${sourceDir}/out/build/${presetName}",
             "cacheVariables": {
-                "CMAKE_INSTALL_PREFIX": "${sourceDir}/out/install/${presetName}",
+                "CMAKE_INSTALL_PREFIX": "${sourceDir}/${presetName}",
                 "CMAKE_C_COMPILER": "/usr/bin/clang",
                 "CMAKE_CXX_COMPILER": "/usr/bin/clang++",
+                "CMAKE_BUILD_TYPE": "Release",
+                "WAYLAND": true
+            },
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Linux"
+            }
+        },
+        {
+            "name": "linux_x64_debug",
+            "displayName": "Linux x64 Debug",
+            "inherits": "linux_x64_release",
+            "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Debug"
             },
             "condition": {
@@ -102,14 +93,32 @@
             }
         },
         {
-            "name": "Linux x64 Release (clang)",
-            "displayName": "Linux x64 Release (clang)",
+            "name": "linux_aarch64_release_cross",
+            "displayName": "Linux aarch64 Release (cross build)",
+            "architecture": {
+                "value": "aarch64",
+                "strategy": "external"
+            },
+            "generator": "Ninja",
             "binaryDir": "${sourceDir}/out/build/${presetName}",
+            "toolchainFile": "cmake/linux-aarch64-toolchain.cmake",
             "cacheVariables": {
-                "CMAKE_INSTALL_PREFIX": "${sourceDir}/out/install/${presetName}",
-                "CMAKE_C_COMPILER": "/usr/bin/clang",
-                "CMAKE_CXX_COMPILER": "/usr/bin/clang++",
-                "CMAKE_BUILD_TYPE": "Release"
+                "CMAKE_INSTALL_PREFIX": "${sourceDir}/${presetName}",
+                "CMAKE_BUILD_TYPE": "Release",
+                "WAYLAND": true
+            },
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Linux"
+            }
+        },
+        {
+            "name": "linux_aarch64_debug_cross",
+            "displayName": "Linux aarch64 Debug (cross build)",
+            "inherits": "linux_aarch64_release_cross",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug"
             },
             "condition": {
                 "type": "equals",

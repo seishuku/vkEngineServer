@@ -1,4 +1,4 @@
-﻿cmake_minimum_required (VERSION 3.8)
+﻿cmake_minimum_required (VERSION 3.10)
 
 include(FetchContent)
 
@@ -18,8 +18,12 @@ set(PROJECT_SOURCES
 	math/vec4.c
 	network/network.c
 	network/server_network.c
+	physics/attractors.c
+	physics/collision.c
+	physics/constraint.c
+	physics/integration.c
 	physics/particle.c
-	physics/physics.c
+	physics/solver.c
 	system/memzone.c
 	system/threads.c
 	utils/bvh.c

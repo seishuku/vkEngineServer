@@ -57,21 +57,12 @@ inline static void DBGPRINTF(const char *level, const char *format, ...)
 #define BUFFER_OFFSET(x) ((char *)NULL+(x))
 #endif
 
+#ifndef MEMZONE_SIZE
+#define MEMZONE_SIZE (512*1024*1024)
+#endif
+
 extern MemZone_t *zone;
 
 double GetClock(void);
-
-static inline void SleepMS(uint32_t ms)
-{
-#ifdef WIN32
-    Sleep(ms);
-#else
-    struct timespec ts={
-        .tv_sec=ms/1000,
-        .tv_nsec=(ms%1000)*1000000L,
-    };
-    nanosleep(&ts, NULL);
-#endif
-}
 
 #endif

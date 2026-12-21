@@ -82,11 +82,6 @@ void RandomSeed(uint32_t seed)
 	randomSeed=seed;
 }
 
-uint32_t GetRandomSeed(void)
-{
-	return randomSeed;
-}
-
 uint32_t Random(void)
 {
 #if 0

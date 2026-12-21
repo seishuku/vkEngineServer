@@ -13,6 +13,7 @@
 
 typedef struct
 {
+	vec3 lastSentPosition;
 	vec3 lastSentVelocity;
 	vec3 lastSentAngularVelocity;
 	vec4 lastSentOrientation;
@@ -27,7 +28,8 @@ typedef struct
 	uint16_t port;
 	double lastSeen;
 	double lastStatus;
-	uint32_t lastAckedSeq;
+	uint32_t lastReceivedClientEventSeq;
+	bool hasReceivedClientEventSeq;
 	uint32_t playerEntityID;
 	NetEventQueue_t eventQueue;
 

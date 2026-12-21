@@ -3,12 +3,8 @@
 
 #include <stdbool.h>
 #include <stdint.h>
-#include <threads.h>
 #include "math/math.h"
 #include "physics/physics.h"
-#if 0
-#include "vulkan/vulkan.h"
-#endif
 #include "utils/id.h"
 
 #define MAX_ENTITY 50000
@@ -51,6 +47,7 @@ typedef struct
 {
 	Entity_t entities[MAX_ENTITY];
 	uint32_t entityCount;
+	uint32_t entityIndexByID[ID_MAX];
 
 	uint32_t sortedIndices[MAX_ENTITY];
 	uint32_t sortedCount;
@@ -87,6 +84,7 @@ void EntityList_Destroy(EntityList_t *list);
 
 uint32_t EntityList_Add(EntityList_t *list, RigidBody_t *body, bool noRender, uint32_t modelID, uint32_t tex0, uint32_t tex1, EntityObjectType_e objectType, EntityTransformFunc transformFunc);
 bool EntityList_Remove(EntityList_t *list, uint32_t ID);
+Entity_t *EntityList_FindByID(EntityList_t *list, uint32_t ID);
 void EntityList_Clear(EntityList_t *list);
 
 void EntityList_RecalculateBounds(EntityList_t *list);

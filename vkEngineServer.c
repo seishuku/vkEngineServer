@@ -17,8 +17,10 @@
 #include "asteroids.h"
 
 #define SERVER_PORT				4545
-#define SERVER_TICK_RATE		60.0
-#define SERVER_TICK_DT			(1.0/SERVER_TICK_RATE)
+#define SERVER_PHYSICS_DT		PHYSICS_TIMESTEP
+#define SERVER_NETWORK_RATE		60.0
+#define SERVER_NETWORK_DT		(1.0/SERVER_NETWORK_RATE)
+#define SERVER_MAX_PHYSICS_STEPS	8
 
 MemZone_t *zone=NULL;
 EntityList_t    entityList;
@@ -48,6 +50,20 @@ static struct
 static uint32_t numManifolds=0;
 static bool     running=true;
 
+#ifdef WIN32
+double GetClock(void)
+{
+	static uint64_t frequency=0;
+	uint64_t count;
+
+	if(!frequency)
+		QueryPerformanceFrequency((LARGE_INTEGER *)&frequency);
+
+	QueryPerformanceCounter((LARGE_INTEGER *)&count);
+
+	return (double)count/frequency;
+}
+#else
 double GetClock(void)
 {
     struct timespec ts;
@@ -56,6 +72,20 @@ double GetClock(void)
         return ts.tv_sec+(double)ts.tv_nsec/1000000000.0;
 
     return 0.0;
+}
+#endif
+
+static inline void SleepMS(uint32_t ms)
+{
+#ifdef WIN32
+    Sleep(ms);
+#else
+    struct timespec ts={
+        .tv_sec=ms/1000,
+        .tv_nsec=(ms%1000)*1000000L,
+    };
+    nanosleep(&ts, NULL);
+#endif
 }
 
 uint32_t AddServerEmitter(vec3 position, vec3 velocity, float life)
@@ -326,10 +356,11 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    DBGPRINTF(DEBUG_INFO, "Server running at %g Hz\n", SERVER_TICK_RATE);
+    DBGPRINTF(DEBUG_INFO, "Server physics running at %g Hz, networking at %g Hz\n", 1.0/SERVER_PHYSICS_DT, SERVER_NETWORK_RATE);
 
     double lastTick=GetClock();
-    double accumulator=0.0;
+    double physicsAccumulator=0.0;
+    double networkAccumulator=0.0;
 
     while(running)
     {
@@ -340,22 +371,32 @@ int main(int argc, char **argv)
         if(elapsed>0.25)
             elapsed=0.25;
 
-        accumulator+=elapsed;
+        physicsAccumulator+=elapsed;
+        networkAccumulator+=elapsed;
 
-        while(accumulator>=SERVER_TICK_DT)
+        uint32_t physicsSteps=0;
+        while(physicsAccumulator>=SERVER_PHYSICS_DT&&physicsSteps<SERVER_MAX_PHYSICS_STEPS)
         {
-            PhysicsTick((float)SERVER_TICK_DT);
-            accumulator-=SERVER_TICK_DT;
-
-			DBGPRINTF(DEBUG_INFO, "Network average sent: %0.3fk received: %0.3fk            \r", Network_AvgBytesSent/1024.0f, Network_AvgBytesReceived/1024.0f);
-			Network_ResetCounters();
+            PhysicsTick(SERVER_PHYSICS_DT);
+            physicsAccumulator-=SERVER_PHYSICS_DT;
+            physicsSteps++;
         }
 
-        ServerNetwork_Update(now);
+        if(physicsAccumulator>=SERVER_PHYSICS_DT)
+            physicsAccumulator=fmod(physicsAccumulator, SERVER_PHYSICS_DT);
 
-        double tickEnd=GetClock();
-        double remaining=SERVER_TICK_DT-(tickEnd-now);
+        if(networkAccumulator>=SERVER_NETWORK_DT)
+        {
+            ServerNetwork_Update(now);
+            networkAccumulator=fmod(networkAccumulator, SERVER_NETWORK_DT);
 
+            DBGPRINTF(DEBUG_INFO, "Network average sent: %0.3fk received: %0.3fk            \r", Network_AvgBytesSent/1024.0f, Network_AvgBytesReceived/1024.0f);
+            Network_ResetCounters();
+        }
+
+        const double untilPhysics=SERVER_PHYSICS_DT-physicsAccumulator;
+        const double untilNetwork=SERVER_NETWORK_DT-networkAccumulator;
+        const double remaining=fmin(untilPhysics, untilNetwork);
         if(remaining>0.0)
             SleepMS((uint32_t)(remaining*1000.0));
     }

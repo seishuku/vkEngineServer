@@ -51,13 +51,7 @@ static ServerClient_t *FindClientByID(uint32_t id)
 
 static Entity_t *FindEntityByID(uint32_t id)
 {
-    for(uint32_t i=0;i<entityList->entityCount;i++)
-    {
-        if(entityList->entities[i].ID==id)
-            return &entityList->entities[i];
-    }
-
-    return NULL;
+    return EntityList_FindByID(entityList, id);
 }
 
 static ServerClient_t *AllocClient(uint32_t address, uint16_t port, double now)
@@ -72,7 +66,6 @@ static ServerClient_t *AllocClient(uint32_t address, uint16_t port, double now)
             clients[i].address=address;
             clients[i].port=port;
             clients[i].lastSeen=now;
-            clients[i].lastAckedSeq=UINT32_MAX;
             clients[i].playerEntityID=NET_INVALID_ID;
             NetEventQueue_Init(&clients[i].eventQueue);
             clientCount++;
@@ -121,6 +114,9 @@ static bool EntityNeedsUpdate(ServerClient_t *client, const Entity_t *entity)
     if(!delta->everSent)
         return true;
 
+    if(Vec3_LengthSq(Vec3_Subv(entity->body->position, delta->lastSentPosition))>NET_POSITION_EPSILON*NET_POSITION_EPSILON)
+        return true;
+
 	if(Vec3_LengthSq(Vec3_Subv(entity->body->velocity, delta->lastSentVelocity))>NET_VELOCITY_EPSILON*NET_VELOCITY_EPSILON)
         return true;
 
@@ -139,6 +135,7 @@ static void MarkEntitySent(ServerClient_t *client, const Entity_t *entity)
         return;
 
     EntityDeltaState_t *delta=&client->deltaState[entity->ID];
+    delta->lastSentPosition=entity->body->position;
     delta->lastSentVelocity=entity->body->velocity;
     delta->lastSentAngularVelocity=entity->body->angularVelocity;
     delta->lastSentOrientation=entity->body->orientation;
@@ -210,18 +207,12 @@ static void RetryEvents(ServerClient_t *client, double now)
         return;
 
     NetEventQueue_t *q=&client->eventQueue;
-    uint32_t i=q->tail;
+    uint8_t *pBuffer=sendBuffer;
+    size_t len=NetEvent_Serialize(&pBuffer, &q->events[q->tail]);
 
-    while(i!=q->head)
-    {
-        uint8_t *pBuffer=sendBuffer;
-        size_t len=NetEvent_Serialize(&pBuffer, &q->events[i]);
+    Network_SocketSend(serverSocket, sendBuffer, (uint32_t)len, client->address, client->port);
 
-        Network_SocketSend(serverSocket, sendBuffer, (uint32_t)len, client->address, client->port);
-
-        q->sentTime[i]=now;
-        i=(i+1)&(NET_EVENT_QUEUE_SIZE-1);
-    }
+    q->sentTime[q->tail]=now;
 }
 
 // Broadcast player states to a client
@@ -426,6 +417,18 @@ static void HandleClientEvent(uint8_t **pBuffer, uint32_t address, uint16_t port
         return;
     }
 
+    if(client->hasReceivedClientEventSeq&&!NetSequence_IsNewer(ev.seq, client->lastReceivedClientEventSeq))
+    {
+        uint8_t *ackBuffer=sendBuffer;
+        Serialize_uint32(&ackBuffer, NETMAGIC_ACK);
+        Serialize_uint32(&ackBuffer, ev.seq);
+        Network_SocketSend(serverSocket, sendBuffer, (uint32_t)(ackBuffer-sendBuffer), client->address, client->port);
+        return;
+    }
+
+    client->lastReceivedClientEventSeq=ev.seq;
+    client->hasReceivedClientEventSeq=true;
+
     switch(ev.type)
     {
         case NETEVENT_SPAWN:
@@ -468,8 +471,6 @@ static void HandleClientEvent(uint8_t **pBuffer, uint32_t address, uint16_t port
     }
 
     // Send ACK back to client so it can retire the event from its retry queue
-	// TODO: If this fails to send, the client will retry and projectile duplication will happen.
-	//           Maybe just ditch this?
 	{
 		uint8_t *pBuffer=sendBuffer;
 		Serialize_uint32(&pBuffer, NETMAGIC_ACK);
