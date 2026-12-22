@@ -311,9 +311,10 @@ int main(int argc, char **argv)
 
 	for(uint32_t i=0;i<MAX_EMITTERS;i++)
 	{
+		emitters[i].entityID=NET_INVALID_ID;	// No assigned entity ID
 		emitters[i].life=-1.0f;		// No life
 
-		const float radius=0.5f;
+		const float radius=1.0f;
 		const float mass=(1.0f/3000.0f)*(1.33333333f*PI*10.0f)*10.0f;
 		const float inertia=0.4f*mass*(10.0f*10.0f);
 
@@ -332,7 +333,7 @@ int main(int argc, char **argv)
 			.invInertia=1.0f/inertia,
 
 			.restitution=1.0f,
-			.friction=0.0f,
+			.friction=0.5f,
 
 			.type=RIGIDBODY_SPHERE,
 			.radius=radius,

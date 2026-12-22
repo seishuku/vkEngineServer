@@ -62,8 +62,8 @@ Socket_t Network_CreateSocket(void)
 		return -1;
 	}
 #else
-	int flags=fcntl(sock, F_GETFD, 0);
-	if(fcntl(sock, F_SETFD, flags|O_NONBLOCK))
+	int flags=fcntl(sock, F_GETFL, 0);
+	if(fcntl(sock, F_SETFL, flags|O_NONBLOCK))
 	{
 		DBGPRINTF(DEBUG_ERROR, "Network_CreateSocket() O_NONBLOCK enable failed.\n");
 		return -1;

@@ -137,8 +137,8 @@ static void MarkEntitySent(ServerClient_t *client, const Entity_t *entity)
     EntityDeltaState_t *delta=&client->deltaState[entity->ID];
     delta->lastSentPosition=entity->body->position;
     delta->lastSentVelocity=entity->body->velocity;
-    delta->lastSentAngularVelocity=entity->body->angularVelocity;
     delta->lastSentOrientation=entity->body->orientation;
+    delta->lastSentAngularVelocity=entity->body->angularVelocity;
     delta->everSent=true;
 }
 
@@ -178,7 +178,8 @@ static void SendEntityUpdates(ServerClient_t *client)
 					.id=entity->ID,
 					.position=entity->body->position,
 					.velocity=entity->body->velocity,
-					.orientation=entity->body->orientation
+					.orientation=entity->body->orientation,
+					.angularVelocity=entity->body->angularVelocity
 				};
                 NetEntityUpdate_Serialize(&pBuffer, &u);
                 MarkEntitySent(client, entity);
@@ -239,7 +240,8 @@ static void SendPlayerStates(ServerClient_t *client, double now)
 			.serverTick=serverTick,
 			.position=clients[i].position,
 			.velocity=clients[i].velocity,
-			.orientation=clients[i].orientation
+			.orientation=clients[i].orientation,
+			.angularVelocity=clients[i].angularVelocity
 		};
         NetPlayerState_Serialize(&pBuffer, &p);
     }
@@ -327,6 +329,7 @@ static void HandleConnect(uint32_t address, uint16_t port, double now)
 				.position=entity->body->position,
 				.velocity=entity->body->velocity,
 				.orientation=entity->body->orientation,
+				.angularVelocity=entity->body->angularVelocity,
 				.radius=entity->body->radius
 			};
             NetSnapshotEntry_Serialize(&pBuffer, &e);
@@ -375,6 +378,7 @@ static void HandleStatus(uint8_t **pBuffer, uint32_t address, uint16_t port, dou
     client->position=Deserialize_vec3(pBuffer);
     client->velocity=Deserialize_vec3(pBuffer);
     client->orientation=Deserialize_vec4(pBuffer);
+	client->angularVelocity=Deserialize_vec3(pBuffer);
 
     // Update player entity body
     if(client->playerEntityID!=NET_INVALID_ID)
@@ -386,6 +390,7 @@ static void HandleStatus(uint8_t **pBuffer, uint32_t address, uint16_t port, dou
             entity->body->position=client->position;
             entity->body->velocity=client->velocity;
             entity->body->orientation=client->orientation;
+			entity->body->angularVelocity=client->angularVelocity;
         }
     }
 }
