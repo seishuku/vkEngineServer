@@ -104,7 +104,7 @@ uint32_t AddServerEmitter(vec3 position, vec3 velocity, float life)
 {
     for(uint32_t i=0;i<MAX_EMITTERS;i++)
     {
-        if(emitters[i].life>0.0f)
+        if(emitters[i].life>0.0f||emitters[i].entityID!=UINT32_MAX)
             continue;
  
         emitters[i].body.position=position;
@@ -470,6 +470,14 @@ int main(int argc, char **argv)
 
 			while(NetHost_Poll(server, &msg))
 			{
+				if(msg.type==NETMSG_DATA&&msg.size==sizeof(NetGameFire_t)&&msg.data[0]==NETGAME_FIRE)
+				{
+					NetGameFire_t fire;
+					memcpy(&fire, msg.data, sizeof(fire));
+
+					AddServerEmitter(Vec3(fire.position[0], fire.position[1], fire.position[2]), Vec3(fire.velocity[0], fire.velocity[1], fire.velocity[2]), 15.0f);
+				}
+
 				if(msg.type==NETMSG_DATA&&msg.size==sizeof(NetGamePlayerState_t)&&msg.data[0]==NETGAME_PLAYER_STATE)
 				{
 					NetGamePlayerState_t report;
