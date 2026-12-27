@@ -16,8 +16,10 @@ set(PROJECT_SOURCES
 	math/vec2.c
 	math/vec3.c
 	math/vec4.c
+	network/net_entity.c
+	network/net_host.c
+	network/net_replication.c
 	network/network.c
-	network/server_network.c
 	physics/attractors.c
 	physics/collision.c
 	physics/constraint.c
@@ -27,10 +29,10 @@ set(PROJECT_SOURCES
 	system/memzone.c
 	system/threads.c
 	utils/bvh.c
+	utils/entitylist.c
 	utils/id.c
 	utils/list.c
 	asteroids.c
-	entitylist.c
 	vkEngineServer.c
 )
 

@@ -3,9 +3,11 @@
 
 #include <stdbool.h>
 #include <stdint.h>
-#include "math/math.h"
-#include "physics/physics.h"
-#include "utils/id.h"
+#include "../math/math.h"
+#include "../physics/physics.h"
+// #include "../vulkan/vulkan.h"
+// #include "animation.h"
+#include "id.h"
 
 #define MAX_ENTITY 50000
 
@@ -26,8 +28,15 @@ typedef struct
 	RigidBody_t *body;
 	EntityObjectType_e objectType;
 
+	bool isAttractor;
+	float influenceRadius;
+	float baseGravity;
+
 	bool noRender;
-	uint32_t modelID, textureIDs[2];
+	uint32_t modelID;
+	uint32_t textureIDs[2];
+
+	uint32_t animationID;
 
 	EntityTransformFunc transformFunc;
 
@@ -37,11 +46,22 @@ typedef struct
 typedef struct
 {
 	bool noRender;
+
 	uint32_t modelID;
 	uint32_t textureIDs[2];
+
+	uint32_t animationID;
+
 	uint32_t instanceOffset;
 	uint32_t instanceCount;
 } EntityBatch_t;
+
+typedef struct
+{
+	matrix transform;
+	uint32_t paletteOffset;
+	uint32_t pad[3];
+} EntityInstance_t;
 
 typedef struct
 {
@@ -67,16 +87,14 @@ typedef struct
 
 	bool dirty;
 
-#if 0
-	struct
-	{
-		VkuBuffer_t instanceBuffer;
-		matrix *instancePtr;
+	// struct
+	// {
+	// 	VkuBuffer_t instanceBuffer;
+	// 	EntityInstance_t *instancePtr;
 
-		VkuBuffer_t culledInstanceBuffer;
-		matrix *culledInstancePtr;
-	} perFrame[VKU_MAX_FRAME_COUNT];
-#endif
+	// 	VkuBuffer_t culledInstanceBuffer;
+	// 	EntityInstance_t *culledInstancePtr;
+	// } perFrame[VKU_MAX_FRAME_COUNT];
 } EntityList_t;
 
 bool EntityList_Init(EntityList_t *list);
@@ -87,9 +105,15 @@ bool EntityList_Remove(EntityList_t *list, uint32_t ID);
 Entity_t *EntityList_FindByID(EntityList_t *list, uint32_t ID);
 void EntityList_Clear(EntityList_t *list);
 
+bool EntityList_SetNoRender(EntityList_t *list, uint32_t ID, bool noRender);
+
+// uint32_t EntityList_AddAnimator(EntityList_t *list, uint32_t ID);
+// bool EntityList_RemoveAnimator(EntityList_t *list, uint32_t ID);
+// Animator_t *EntityList_GetAnimator(EntityList_t *list, uint32_t ID);
+
 void EntityList_RecalculateBounds(EntityList_t *list);
 void EntityList_Rebuild(EntityList_t *list);
-void EntityList_UpdateInstances(EntityList_t *list, uint32_t frameIndex);
+// void EntityList_UpdateInstances(EntityList_t *list, uint32_t frameIndex);
 void EntityList_FrustumCull(EntityList_t *list, const frustum frustum);
 
 #endif

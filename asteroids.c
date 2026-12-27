@@ -6,7 +6,7 @@
 #if 0
 #include "assetmanager.h"
 #endif
-#include "entitylist.h"
+#include "utils/entitylist.h"
 #include "asteroids.h"
 
 extern EntityList_t entityList;

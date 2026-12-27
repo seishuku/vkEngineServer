@@ -9,11 +9,12 @@
 #include "math/math.h"
 #include "physics/physics.h"
 #include "utils/bvh.h"
+#include "utils/entitylist.h"
 #include "camera/camera.h"
+#include "network/net_entity.h"
+#include "network/net_host.h"
+#include "network/net_replication.h"
 #include "network/network.h"
-#include "network/net_protocol.h"
-#include "network/server_network.h"
-#include "entitylist.h"
 #include "asteroids.h"
 
 #define SERVER_PORT				4545
@@ -26,7 +27,8 @@ MemZone_t *zone=NULL;
 EntityList_t    entityList;
 BVH_t           bvh;
 
-static Camera_t playerBodies[NET_MAX_CLIENTS];
+static RigidBody_t playerBodies[NETHOST_MAX_PEERS];
+static uint32_t playerIDs[NETHOST_MAX_PEERS];
 
 #define MAX_EMITTERS 1000
  
@@ -104,7 +106,7 @@ uint32_t AddServerEmitter(vec3 position, vec3 velocity, float life)
     }
  
     DBGPRINTF(DEBUG_WARNING, "AddServerEmitter: emitter pool full\n");
-    return NET_INVALID_ID;
+    return UINT32_MAX;
 }
  
 static void RemoveServerEmitter(uint32_t index)
@@ -112,17 +114,17 @@ static void RemoveServerEmitter(uint32_t index)
     if(index>=MAX_EMITTERS)
         return;
  
-    if(emitters[index].entityID!=NET_INVALID_ID)
+    if(emitters[index].entityID!=UINT32_MAX)
     {
         // Notify all clients to destroy this projectile
-        NetEvent_t ev={
-            .type=NETEVENT_DESTROY,
-            .destroy={ .id=emitters[index].entityID },
-        };
-        ServerNetwork_BroadcastEvent(&ev);
+        // NetEvent_t ev={
+        //     .type=NETEVENT_DESTROY,
+        //     .destroy={ .id=emitters[index].entityID },
+        // };
+        // ServerNetwork_BroadcastEvent(&ev);
  
         EntityList_Remove(&entityList, emitters[index].entityID);
-        emitters[index].entityID=NET_INVALID_ID;
+        emitters[index].entityID=UINT32_MAX;
     }
  
     emitters[index].life=0.0f;
@@ -130,13 +132,11 @@ static void RemoveServerEmitter(uint32_t index)
 
 uint32_t AddPlayer(uint32_t clientID)
 {
-    if(clientID>=NET_MAX_CLIENTS)
-        return NET_INVALID_ID;
-
-    CameraInit(&playerBodies[clientID], Vec3b(0.0f), Vec3(0.0f, 1.0f, 0.0f), Vec3(0.0f, 0.0f, -1.0f));
+    if(clientID>=NETHOST_MAX_PEERS)
+        return UINT32_MAX;
 
 	// Reusing modelID to track clientID
-    uint32_t id=EntityList_Add(&entityList, &playerBodies[clientID].body, true, clientID, 0, 0, ENTITYOBJECTTYPE_PLAYER, NULL);
+    uint32_t id=EntityList_Add(&entityList, &playerBodies[clientID], true, clientID, 0, 0, ENTITYOBJECTTYPE_PLAYER, NULL);
 
     DBGPRINTF(DEBUG_INFO, "Player %d added, entity ID %d\n", clientID, id);
 
@@ -145,10 +145,10 @@ uint32_t AddPlayer(uint32_t clientID)
 
 void RemovePlayer(uint32_t clientID, uint32_t entityID)
 {
-    if(clientID>=NET_MAX_CLIENTS)
+    if(clientID>=NETHOST_MAX_PEERS)
         return;
 
-    if(entityID!=NET_INVALID_ID)
+    if(entityID!=UINT32_MAX)
         EntityList_Remove(&entityList, entityID);
 
     memset(&playerBodies[clientID], 0, sizeof(Camera_t));
@@ -180,7 +180,7 @@ static void PhysicsTick(float dt)
 {
 	for(uint32_t i=0;i<MAX_EMITTERS;i++)
 	{
-		if(emitters[i].entityID==NET_INVALID_ID)
+		if(emitters[i].entityID==UINT32_MAX)
 			continue;  // slot not in use
 
 		if(emitters[i].life>0.0f)
@@ -228,7 +228,7 @@ static void PhysicsTick(float dt)
             if(objA->objectType==ENTITYOBJECTTYPE_PLAYER||objB->objectType==ENTITYOBJECTTYPE_PLAYER)
             {
                 Entity_t *player=(objA->objectType==ENTITYOBJECTTYPE_PLAYER)?objA:objB;
-                ServerNetwork_SendPlayerImpulse(player->ID, player->body->position, player->body->velocity);
+                // ServerNetwork_SendPlayerImpulse(player->ID, player->body->position, player->body->velocity);
             }
 
             // Projectile hits asteroid - split
@@ -266,9 +266,7 @@ static void PhysicsTick(float dt)
     EntityList_Rebuild(&entityList);
 }
 
-// ============================================================
 // World setup
-// ============================================================
 static void GenerateWorld(uint32_t seed)
 {
     RandomSeed(seed);
@@ -308,10 +306,11 @@ int main(int argc, char **argv)
     signal(SIGTERM, HandleSignal);
 
     memset(playerBodies, 0, sizeof(playerBodies));
+    memset(playerIDs, UINT32_MAX, sizeof(playerIDs));
 
 	for(uint32_t i=0;i<MAX_EMITTERS;i++)
 	{
-		emitters[i].entityID=NET_INVALID_ID;	// No assigned entity ID
+		emitters[i].entityID=UINT32_MAX;	// No assigned entity ID
 		emitters[i].life=-1.0f;		// No life
 
 		const float radius=1.0f;
@@ -350,12 +349,24 @@ int main(int argc, char **argv)
 
     GenerateWorld(seed);
 
-    if(!ServerNetwork_Init(port, &entityList, seed))
+	NetHost_t *server=NetHost_Create();
+
+	if(!server)
     {
         DBGPRINTF(DEBUG_ERROR, "Failed to init server network.\n");
         EntityList_Destroy(&entityList);
         return 1;
     }
+
+	if(!NetHost_Listen(server, port))
+	{
+		printf("NetHost_Listen failed on port %d.\n", port);
+        EntityList_Destroy(&entityList);
+		NetHost_Destroy(server);
+		return 1;
+	}
+
+	NetRepServer_t *repServer=NetRepServer_Create(server);
 
     DBGPRINTF(DEBUG_INFO, "Server physics running at %g Hz, networking at %g Hz\n", 1.0/SERVER_PHYSICS_DT, SERVER_NETWORK_RATE);
 
@@ -388,11 +399,34 @@ int main(int argc, char **argv)
 
         if(networkAccumulator>=SERVER_NETWORK_DT)
         {
-            ServerNetwork_Update(now);
+			NetHost_Receive(server, GetClock());
+
+			NetMsg_t msg={ 0 };
+
+			while(NetHost_Poll(server, &msg))
+			{
+				if(msg.type==NETMSG_CONNECT)
+				{
+					NetRepServer_AddPeer(repServer, msg.peer);
+					// TODO: need to send peer entity ID back to client
+					playerIDs[msg.peer]=AddPlayer(msg.peer);
+				}
+
+				if(msg.type==NETMSG_DISCONNECT)
+				{
+						NetRepServer_RemovePeer(repServer, msg.peer);
+						// TODO: need to track peer entity IDs?
+						RemovePlayer(msg.peer, playerIDs[msg.peer]);
+				}
+			}
+
+			NetEntity_Gather(repServer, &entityList, GetClock());
             networkAccumulator=fmod(networkAccumulator, SERVER_NETWORK_DT);
 
+			NetHost_Flush(server, GetClock());
+
             DBGPRINTF(DEBUG_INFO, "Network average sent: %0.3fk received: %0.3fk            \r", Network_AvgBytesSent/1024.0f, Network_AvgBytesReceived/1024.0f);
-            Network_ResetCounters();
+            Network_UpdateStats(GetClock());
         }
 
         const double untilPhysics=SERVER_PHYSICS_DT-physicsAccumulator;
@@ -402,7 +436,8 @@ int main(int argc, char **argv)
             SleepMS((uint32_t)(remaining*1000.0));
     }
 
-    ServerNetwork_Destroy();
+	NetRepServer_Destroy(repServer);
+	NetHost_Destroy(server);
     EntityList_Destroy(&entityList);
 
     DBGPRINTF(DEBUG_INFO, "Server shutdown complete.\n");
