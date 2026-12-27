@@ -12,6 +12,7 @@
 #include "utils/entitylist.h"
 #include "camera/camera.h"
 #include "network/net_entity.h"
+#include "network/net_game.h"
 #include "network/net_host.h"
 #include "network/net_replication.h"
 #include "network/network.h"
@@ -29,6 +30,15 @@ BVH_t           bvh;
 
 static RigidBody_t playerBodies[NETHOST_MAX_PEERS];
 static uint32_t playerIDs[NETHOST_MAX_PEERS];
+static uint32_t playerSequence[NETHOST_MAX_PEERS];
+
+// Collision response owed to each player's client
+static struct
+{
+	bool pending;
+	vec3 velocity, angularVelocity;
+	uint32_t sent;
+} playerImpulse[NETHOST_MAX_PEERS];
 
 #define MAX_EMITTERS 1000
  
@@ -135,6 +145,20 @@ uint32_t AddPlayer(uint32_t clientID)
     if(clientID>=NETHOST_MAX_PEERS)
         return UINT32_MAX;
 
+	// Same shape as the client's flight camera (see CameraInit)
+	const float radius=3.0f;
+	const float mass=(1.0f/6000.0f)*(1.33333333f*PI*radius);
+	const float inertia=5.0f*mass*(radius*radius);
+
+	playerBodies[clientID]=(RigidBody_t)
+	{
+		.orientation=Vec4(0.0f, 0.0f, 0.0f, 1.0f),
+		.mass=mass, .invMass=1.0f/mass,
+		.inertia=inertia, .invInertia=1.0f/inertia,
+		.restitution=0.8f, .friction=0.1f,
+		.type=RIGIDBODY_SPHERE, .radius=radius,
+	};
+
 	// Reusing modelID to track clientID
     uint32_t id=EntityList_Add(&entityList, &playerBodies[clientID], true, clientID, 0, 0, ENTITYOBJECTTYPE_PLAYER, NULL);
 
@@ -151,7 +175,9 @@ void RemovePlayer(uint32_t clientID, uint32_t entityID)
     if(entityID!=UINT32_MAX)
         EntityList_Remove(&entityList, entityID);
 
-    memset(&playerBodies[clientID], 0, sizeof(Camera_t));
+    playerImpulse[clientID].pending=false;
+
+    memset(&playerBodies[clientID], 0, sizeof(playerBodies[clientID]));
 
     DBGPRINTF(DEBUG_INFO, "Player %d removed\n", clientID);
 }
@@ -174,6 +200,48 @@ static void TestCollision(Entity_t *objA, Entity_t *objB)
         manifoldList[numManifolds].manifold=manifold;
         numManifolds++;
     }
+}
+
+// Record what a contact did to a body, if it belongs to a player
+static void AddPlayerImpulse(const RigidBody_t *body, const RigidBody_t *before)
+{
+	for(uint32_t i=0;i<NETHOST_MAX_PEERS;i++)
+	{
+		if(body!=&playerBodies[i])
+			continue;
+
+		const vec3 velocity=Vec3_Subv(body->velocity, before->velocity);
+		const vec3 angularVelocity=Vec3_Subv(body->angularVelocity, before->angularVelocity);
+
+		if(Vec3_Dot(velocity, velocity)+Vec3_Dot(angularVelocity, angularVelocity)>0.0f)
+		{
+			playerImpulse[i].pending=true;
+			playerImpulse[i].velocity=Vec3_Addv(playerImpulse[i].velocity, velocity);
+			playerImpulse[i].angularVelocity=Vec3_Addv(playerImpulse[i].angularVelocity, angularVelocity);
+		}
+	}
+}
+
+static void SendPlayerImpulses(NetHost_t *server)
+{
+	for(uint32_t i=0;i<NETHOST_MAX_PEERS;i++)
+	{
+		if(!playerImpulse[i].pending)
+			continue;
+
+		NetGameImpulse_t message={ .type=NETGAME_IMPULSE };
+		memcpy(message.velocity, &playerImpulse[i].velocity, sizeof(message.velocity));
+		memcpy(message.angularVelocity, &playerImpulse[i].angularVelocity, sizeof(message.angularVelocity));
+
+		// If the queue is full, keep it and try again next tick
+		if(NetHost_Send(server, i, NET_RELIABLE, &message, sizeof(message)))
+		{
+			playerImpulse[i].pending=false;
+			playerImpulse[i].velocity=Vec3b(0.0f);
+			playerImpulse[i].angularVelocity=Vec3b(0.0f);
+			playerImpulse[i].sent++;
+		}
+	}
 }
 
 static void PhysicsTick(float dt)
@@ -215,7 +283,11 @@ static void PhysicsTick(float dt)
 
         for(uint32_t j=0;j<manifold->contactCount;j++)
         {
+            const RigidBody_t beforeA=*manifold->a, beforeB=*manifold->b;
             float impactSpeed=PhysicsResolveCollision(manifold->a, manifold->b, manifold->contacts[j]);
+
+            AddPlayerImpulse(manifold->a, &beforeA);
+            AddPlayerImpulse(manifold->b, &beforeB);
 
             if(impactSpeed<2.0f)
 				continue;
@@ -223,13 +295,6 @@ static void PhysicsTick(float dt)
             // Asteroid-asteroid: physics response only, no special handling
             if(objA->objectType==ENTITYOBJECTTYPE_FIELD&&objB->objectType==ENTITYOBJECTTYPE_FIELD)
                 continue;
-
-            // Any collision involving a player - send impulse event to owning client
-            if(objA->objectType==ENTITYOBJECTTYPE_PLAYER||objB->objectType==ENTITYOBJECTTYPE_PLAYER)
-            {
-                Entity_t *player=(objA->objectType==ENTITYOBJECTTYPE_PLAYER)?objA:objB;
-                // ServerNetwork_SendPlayerImpulse(player->ID, player->body->position, player->body->velocity);
-            }
 
             // Projectile hits asteroid - split
 			// TODO: This feels dumb, should just do the split on server and just spawn the new asteroids
@@ -405,11 +470,40 @@ int main(int argc, char **argv)
 
 			while(NetHost_Poll(server, &msg))
 			{
+				if(msg.type==NETMSG_DATA&&msg.size==sizeof(NetGamePlayerState_t)&&msg.data[0]==NETGAME_PLAYER_STATE)
+				{
+					NetGamePlayerState_t report;
+					memcpy(&report, msg.data, sizeof(report));
+
+					// Unreliable, so skip anything older than what we have
+					if((int32_t)(report.sequence-playerSequence[msg.peer])>0)
+					{
+						RigidBody_t *body=&playerBodies[msg.peer];
+
+						playerSequence[msg.peer]=report.sequence;
+						memcpy(&body->position, report.state.position, sizeof(report.state.position));
+						memcpy(&body->orientation, report.state.orientation, sizeof(report.state.orientation));
+
+						// Keep our velocities until the client has applied every impulse,
+						// or its old ones would undo the collision and it'd hit again
+						if(!playerImpulse[msg.peer].pending&&report.impulses==playerImpulse[msg.peer].sent)
+						{
+							memcpy(&body->velocity, report.state.velocity, sizeof(report.state.velocity));
+							memcpy(&body->angularVelocity, report.state.angularVelocity, sizeof(report.state.angularVelocity));
+						}
+					}
+				}
+
 				if(msg.type==NETMSG_CONNECT)
 				{
 					NetRepServer_AddPeer(repServer, msg.peer);
-					// TODO: need to send peer entity ID back to client
 					playerIDs[msg.peer]=AddPlayer(msg.peer);
+					playerSequence[msg.peer]=0;
+					memset(&playerImpulse[msg.peer], 0, sizeof(playerImpulse[msg.peer]));
+
+					// Queued before this entity's spawn, so it arrives first
+					NetGameYourID_t yourID={ NETGAME_YOUR_ID, playerIDs[msg.peer] };
+					NetHost_Send(server, msg.peer, NET_RELIABLE, &yourID, sizeof(yourID));
 				}
 
 				if(msg.type==NETMSG_DISCONNECT)
@@ -420,6 +514,7 @@ int main(int argc, char **argv)
 				}
 			}
 
+			SendPlayerImpulses(server);
 			NetEntity_Gather(repServer, &entityList, GetClock());
             networkAccumulator=fmod(networkAccumulator, SERVER_NETWORK_DT);
 
