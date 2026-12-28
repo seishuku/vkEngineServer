@@ -1,10 +1,19 @@
+#ifdef WIN32
+#include <Windows.h>
+#include <conio.h>
+#else
+#include <unistd.h>
+#include <sys/time.h>
+#include <time.h>
+#include <fcntl.h>
+#include <termios.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
 #include <stdbool.h>
 #include <string.h>
 #include <signal.h>
-#include <time.h>
 #include "system/system.h"
 #include "math/math.h"
 #include "physics/physics.h"
@@ -100,6 +109,36 @@ static inline void SleepMS(uint32_t ms)
 #endif
 }
 
+#ifndef WIN32
+// kbhit for *nix
+int _kbhit(void)
+{
+	struct termios oldt, newt;
+	int ch;
+	int oldf;
+
+	tcgetattr(STDIN_FILENO, &oldt);
+	newt=oldt;
+	newt.c_lflag&=~(ICANON|ECHO);
+	tcsetattr(STDIN_FILENO, TCSANOW, &newt);
+	oldf=fcntl(STDIN_FILENO, F_GETFL, 0);
+	fcntl(STDIN_FILENO, F_SETFL, oldf|O_NONBLOCK);
+
+	ch=getchar();
+
+	tcsetattr(STDIN_FILENO, TCSANOW, &oldt);
+	fcntl(STDIN_FILENO, F_SETFL, oldf);
+
+	if(ch!=EOF)
+	{
+		ungetc(ch, stdin);
+		return 1;
+	}
+
+	return 0;
+}
+#endif
+
 uint32_t AddServerEmitter(vec3 position, vec3 velocity, float life)
 {
     for(uint32_t i=0;i<MAX_EMITTERS;i++)
@@ -126,13 +165,6 @@ static void RemoveServerEmitter(uint32_t index)
  
     if(emitters[index].entityID!=UINT32_MAX)
     {
-        // Notify all clients to destroy this projectile
-        // NetEvent_t ev={
-        //     .type=NETEVENT_DESTROY,
-        //     .destroy={ .id=emitters[index].entityID },
-        // };
-        // ServerNetwork_BroadcastEvent(&ev);
- 
         EntityList_Remove(&entityList, emitters[index].entityID);
         emitters[index].entityID=UINT32_MAX;
     }
@@ -338,6 +370,7 @@ static void GenerateWorld(uint32_t seed)
 
     ResetAsteroids();
 
+	EntityList_Clear(&entityList);
     for(uint32_t i=0;i<numAsteroids;i++)
     {
 		// Reusing modelID to track asteroid variants
@@ -506,8 +539,14 @@ int main(int argc, char **argv)
 				{
 					NetRepServer_AddPeer(repServer, msg.peer);
 					playerIDs[msg.peer]=AddPlayer(msg.peer);
+
 					playerSequence[msg.peer]=0;
+
 					memset(&playerImpulse[msg.peer], 0, sizeof(playerImpulse[msg.peer]));
+
+					// Send current random seed before anything else.
+					NetGameSeed_t seedMessage={ NETGAME_SEED, seed };
+					NetHost_Send(server, msg.peer, NET_RELIABLE, &seedMessage, sizeof(seedMessage));
 
 					// Queued before this entity's spawn, so it arrives first
 					NetGameYourID_t yourID={ NETGAME_YOUR_ID, playerIDs[msg.peer] };
@@ -523,20 +562,58 @@ int main(int argc, char **argv)
 			}
 
 			SendPlayerImpulses(server);
-			NetEntity_Gather(repServer, &entityList, GetClock());
+
+			NetEntity_Gather(repServer, &entityList, now-physicsAccumulator);
             networkAccumulator=fmod(networkAccumulator, SERVER_NETWORK_DT);
 
-			NetHost_Flush(server, GetClock());
+			NetHost_Flush(server, now);
 
             DBGPRINTF(DEBUG_INFO, "Network average sent: %0.3fk received: %0.3fk            \r", Network_AvgBytesSent/1024.0f, Network_AvgBytesReceived/1024.0f);
-            Network_UpdateStats(GetClock());
+            Network_UpdateStats(now);
         }
 
         const double untilPhysics=SERVER_PHYSICS_DT-physicsAccumulator;
         const double untilNetwork=SERVER_NETWORK_DT-networkAccumulator;
         const double remaining=fmin(untilPhysics, untilNetwork);
-        if(remaining>0.0)
+
+		if(remaining>0.0)
             SleepMS((uint32_t)(remaining*1000.0));
+
+		if(_kbhit())
+		{
+#ifdef WIN32
+			int ch=_getch();
+#else
+			int ch=getchar();
+#endif
+
+			if(ch==0x1B) // Escape, quit
+				running=false;
+			else if(ch=='p') // 'p', re-generate world
+			{
+				seed=Random();
+
+				NetGameSeed_t seedMessage={ NETGAME_SEED, seed };
+
+				for(uint32_t i=0;i<NETHOST_MAX_PEERS;i++)
+					NetHost_Send(server, i, NET_RELIABLE, &seedMessage, sizeof(seedMessage));
+
+				GenerateWorld(seed);
+				DBGPRINTF(DEBUG_INFO, "Re-adding players...\n");
+				
+				for(uint32_t i=0;i<NETHOST_MAX_PEERS;i++)
+				{
+					if(playerIDs[i]!=UINT32_MAX)
+						playerIDs[i]=AddPlayer(i);
+
+				}
+			}
+			else if(ch=='z') // 'z', "explode" play field
+			{
+				for(int i=0;i<numAsteroids;i++)
+					PhysicsExplode(&asteroids[i]);
+			}
+		}
     }
 
 	NetRepServer_Destroy(repServer);
